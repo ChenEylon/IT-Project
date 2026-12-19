@@ -51,9 +51,25 @@ collect.sh: raw/2026-12-04/0331.xml already exists - nothing to do.
 
 The portal publishes one price file per day (around 03:30), so later runs on the same day correctly skip it instead of saving a duplicate.
 
+### Building the dataset
+
+```
+./bin/normalise.sh
+```
+
+Deletes `data/dataset.csv` and rebuilds it from every sample in `raw/` (plain `.xml` or gzipped `.xml.gz`). It keeps only the 25 basket products, converts all times from Israel time to UTC, writes the CSV with `jq` (correct quoting for Hebrew names that contain `"`) and orders the rows with `sort`. Running it twice gives the same file. Verified on the server on Dec 19, 2026: 20 samples, 484 rows (see 5.4).
+
+### Checking for missing samples
+
+```
+./bin/gaps.sh
+```
+
+Compares the days that should have a sample (one per day since automated collection started on Dec 4, 2026; cron runs at 06:00, 12:00 and 18:00 UTC) with the folders that exist in `raw/`, and prints every day that has none. On Dec 19, 2026 it reported: `no gaps from 2026-12-04 to 2026-12-19`.
+
 ## 4. Findings
 
-Not yet. Analysis starts once `dataset.csv` is built from the collected files.
+Not yet. `dataset.csv` is now built from the collected files (Dec 19, 2026); analysis starts with `analyse.sh`.
 
 ## 5. What broke and how we dealt with it
 
@@ -74,6 +90,21 @@ Not yet. Analysis starts once `dataset.csv` is built from the collected files.
 - **Cause:** the server's clock is set to Israel time, and cron schedules jobs by the server's clock, while the project contract requires UTC.
 - **Fix:** the planned 06:00 / 12:00 / 18:00 UTC were converted to Israel time, giving `0 8,14,20 * * *`.
 - **Why this fix:** we cannot change the server's time zone, and converting the hours keeps the runs at the planned UTC times. **Known limitation:** when Israel switches to daylight saving time (IDT, UTC+3), the runs will move one hour earlier in UTC unless we update the line.
+
+### 5.3 The server was still running the old `collect.sh` (found Dec 19, 2026)
+
+- **What we saw:** running `git pull` on the server listed `bin/collect.sh` as changed (56 lines), meaning the server copy was older than GitHub. After the pull, `grep -c retry bin/collect.sh` returned 2.
+- **Cause:** the robust version of `collect.sh` (retries, timeouts, User-Agent, file checks) was pushed to GitHub on Dec 12, but the copy on the server was never updated, so cron kept running the old script for a week.
+- **Fix:** ran `git pull` inside `~/IT-Project` on the server. From now on we update the server with `git pull` after every change to `bin/`.
+- **Why this fix:** the server copy is a git clone, so `git pull` brings exactly the committed version and does not touch the samples that cron saved in `raw/`, since they are not committed.
+
+### 5.4 One basket product disappeared from branch 001 (found Dec 19, 2026)
+
+- **What we saw:** `normalise.sh` produced 484 rows instead of the expected 500 (20 samples x 25 products). Counting rows per sample showed 25 products in every November sample and 24 in every sample since Dec 4.
+- **Diagnosis:** comparing the barcodes showed that `7290000170053` (Elite Para milk chocolate 100 g) is missing from every file since Dec 4. Searching the Dec 19 file for the product name found other Para chocolates (dark, white, a 4x100 g pack) but not the single 100 g milk bar under any barcode.
+- **Cause:** most likely the branch stopped selling this item; we found no sign that it was only given a new barcode.
+- **Fix:** none in the data. Following SOURCE.md, a missing product is missing and we do not fill it in. The basket keeps 25 barcodes, so the product will reappear automatically if the branch sells it again.
+- **Why this fix:** filling the gap by hand or by estimate would break the rule that every value comes from a real sample; replacing the product mid-semester would break the comparison over time.
 
 ## 6. What we would do differently
 
