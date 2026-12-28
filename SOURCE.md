@@ -30,7 +30,7 @@ of every branch and to update them within an hour of a price change. Shufersal
 publishes a full price file (`PriceFull`) per branch, with every product the
 branch sells.
 
-From these files we track a **fixed basket of 25 national-brand products** in
+From these files we track a **fixed basket of 1,139 products** (Appendix A) in
 **seven Shufersal branches** (four in Tel Aviv, three in northern peripheral
 cities, see Appendix B) and record, per product and branch, its price and when Shufersal last
 updated that price. This lets us answer our research question: how the pace of
@@ -149,12 +149,12 @@ seven files. Estimate for 60 days:
 |---|---|---|
 | `raw/` — complete files, not compressed | 5.5 MB × 7 × 60 | ≈ 2.3 GB (not possible) |
 | `raw/` — complete files, compressed (**what we do**) | ≈ 0.33 MB × 7 × 60 | **≈ 140 MB** |
-| `dataset.csv` with the 25-product basket | 25 × 7 × 60 = 10,500 rows × ~150 bytes | ≈ 1.6 MB |
+| `dataset.csv` | 1,139 products × 6 active branches × 60 = 410,000 rows × ~125 bytes | ≈ 50 MB |
 
 With the 127 MB that our home directory on the server held on 28 Dec 2026, this
 stays inside our 500 MB.
 
-Until 28 Dec 2026 the plan was to store only the 25 basket products. We changed
+Until 28 Dec 2026 the plan was to store only the basket, then 25 products. We changed
 it because their prices did not move (README 5.8): with complete files the basket
 can be replaced without losing the days already collected.
 
@@ -162,21 +162,30 @@ can be replaced without losing the days already collected.
 
 ## Appendix A — Basket
 
-25 **national-brand** products across categories (soft drinks, snacks, sweets,
-dairy, dry goods, household, personal care). Three principles:
+**1,139 products**, listed by barcode in `bin/basket.txt`. Chosen on 2026-12-28 by
+`bin/choose_basket.sh`:
 
-1. **National brands only**, so the exact same barcode exists in every branch —
-   this is what makes a cross-branch comparison valid.
-2. **Products whose price moves.** Price-controlled items (milk in cartons,
-   white bread, eggs, salt) are excluded because their price is frozen by law.
-   *In practice this did not hold: none of the 25 prices changed between 18 Nov
-   and 26 Dec 2026, so the basket is going to be replaced (README 5.8).*
-3. **Diversity across categories**, so findings are not an artefact of one
-   product family.
+1. Take every product sold in all the branches (in branch 001 we used its file of
+   18 Nov 2026, because its current file is almost empty).
+2. Sort them by barcode.
+3. Take every k-th product, so that about 1,000 are left.
 
-Verified against a real `PriceFull` file from branch 001 on 2026-11-17. Exact
-single-unit barcodes are finalised when `collect.sh` first confirms each product
-appears in every chosen branch.
+Why this rule:
+
+- **The same product in every branch** makes the comparison between branches valid.
+- **It does not look at prices**, so the choice cannot push the result in any
+  direction.
+- **It is repeatable:** the same files give the same list.
+- **About 1,000 and not all of them**, because the table has a row for every product,
+  branch and day, and has to stay small enough for our scripts and for GitHub.
+
+**What it is not:** a shopping basket. A rare product counts the same as milk, so the
+findings are about how often Shufersal changes prices, not about the cost of living.
+
+### The first basket (until 2026-12-28)
+
+25 national-brand products that we picked by hand. None of their prices changed
+between 18 Nov and 26 Dec 2026, so it was replaced (README 5.8).
 
 | # | product | barcode | price (₪) |
 |---|---------|---------|-----------|

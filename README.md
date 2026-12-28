@@ -7,7 +7,7 @@ https://github.com/ChenEylon/IT-Project
 
 ## 1. What we collect and why
 
-Shufersal's full price files (`PriceFull`) from its public price-transparency portal. We track a fixed basket of 25 national-brand products across seven Shufersal branches (four in Tel Aviv, three in the north), to compare how fast prices go up versus down between branches of the same chain, and which branches lead price changes and which follow. Full details: [SOURCE.md](SOURCE.md).
+Shufersal's full price files (`PriceFull`) from its public price-transparency portal. We track a basket of 1,139 products (chosen by a fixed rule, see 5.8) across seven Shufersal branches (four in Tel Aviv, three in the north), to compare how fast prices go up versus down between branches of the same chain, and which branches lead price changes and which follow. Full details: [SOURCE.md](SOURCE.md).
 
 ## 2. Schema
 
@@ -61,7 +61,7 @@ The portal publishes one price file per branch per day (around 03:00-04:30). A b
 ./bin/normalise.sh
 ```
 
-Deletes `data/dataset.csv` and rebuilds it from every sample in `raw/` (plain `.xml` or gzipped `.xml.gz`). It keeps only the 25 basket products, converts all times from Israel time to UTC, writes the CSV with `jq` (correct quoting for Hebrew names that contain `"`) and orders the rows with `sort`. Running it twice gives the same file. Verified on the server on Dec 19, 2026: 20 samples, 484 rows (see 5.4).
+Deletes `data/dataset.csv` and rebuilds it from every sample in `raw/` (plain `.xml` or gzipped `.xml.gz`). It keeps only the products listed in `bin/basket.txt`, converts all times from Israel time to UTC, writes the CSV with `jq` (correct quoting for Hebrew names that contain `"`) and orders the rows with `sort`. Running it twice gives the same file. Verified on the server on Dec 19, 2026: 20 samples, 484 rows (see 5.4).
 
 ### Checking for missing samples
 
@@ -140,7 +140,7 @@ Runs `collect.sh`, `normalise.sh` and `analyse.sh` one after the other, on the s
 - **What we saw:** the files of Dec 27 and 28 were saved normally, but `normalise.sh` produced no rows from them and said nothing.
 - **Diagnosis:** the files hold 914 products instead of about 6,460 and none of the 25 basket products (Dec 26: 6,458 products, 24 of the basket). The portal itself shows a 46 KB file for branch 001 on Dec 28, while our other branches have 250-414 KB, so our download was complete.
 - **Cause:** Shufersal publishes an almost empty file for this branch. We do not know why (a closing or renovated store, or a fault on their side).
-- **Fix:** `collect.sh` and `normalise.sh` now print a WARNING when a branch file has fewer than 13 of the 25 basket products, and we collect other branches too (5.7). We keep asking for branch 001 in case it returns.
+- **Fix:** `collect.sh` and `normalise.sh` now print a WARNING when a branch file has fewer than half of the basket products, and we collect other branches too (5.7). We keep asking for branch 001 in case it returns.
 - **Why this fix:** a file can be valid and still useless to us. Checking for our own products catches that; checking only that the file is not empty did not.
 
 ### 5.7 We collected one branch instead of several (fixed Dec 28, 2026)
@@ -162,8 +162,8 @@ Runs `collect.sh`, `normalise.sh` and `analyse.sh` one after the other, on the s
 
   So prices do move, only not in our 25 products. In the November files most of them have a `PriceUpdateTime` from 2024 or 2025.
 - **Cause:** we chose well-known national brands and assumed that their prices move, without checking it.
-- **Fix:** `collect.sh` now stores the complete file of every branch, compressed, about 2.3 MB a day for all of them. The next step is a larger basket, chosen by a rule that does not look at whether a price has already changed.
-- **Why this fix:** the days cannot be collected again, so we first stop losing data and then choose. `normalise.sh` builds the table from the complete files, so a new basket will also cover the days collected until then. Picking only products that already changed would be easier, but it would make prices look more active than they are.
+- **Fix:** `collect.sh` now stores the complete file of every branch, compressed, about 2.1 MB a day for all of them, and the basket was replaced by 1,139 products. `bin/choose_basket.sh` chose them: out of the products sold in all the branches, sorted by barcode, it takes every k-th one.
+- **Why this fix:** the days cannot be collected again, so we first stopped losing data and then chose. The old files of branch 001 are complete too, so the new basket also covers Nov 18 to Dec 26. The rule does not look at prices: picking products that already changed would be easier, but it would make prices look more active than they are. We did not take all the products because the table would grow to hundreds of MB.
 
 ## 6. What we would do differently
 
