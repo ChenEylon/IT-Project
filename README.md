@@ -51,7 +51,7 @@ collect.sh: raw/2026-12-04/0331.xml already exists - nothing to do.
 
 The portal publishes one price file per branch per day (around 03:00-04:30). A branch file that is already in `raw/` is skipped, so the later runs of the day only fill in branches that the earlier ones could not get.
 
-**Since Dec 28, 2026** `collect.sh` collects all the branches listed in `bin/config.sh` (see 5.7). Each run writes one file, `raw/YYYY-mm-dd/HHMM.xml`, named by the UTC time of the collection, with the 25 basket products of every branch. Every line in `collect.log` now starts with the UTC time.
+**Since Dec 28, 2026** `collect.sh` collects all the branches listed in `bin/config.sh` (see 5.7). Each run writes one file, `raw/YYYY-mm-dd/HHMM.xml.gz`, named by the UTC time of the collection, with the complete file of every branch (why complete: 5.8). Every line in `collect.log` now starts with the UTC time.
 
 **Updating the server** after a change in `bin/`: `cd ~/IT-Project && git pull`.
 
@@ -130,8 +130,8 @@ Runs `collect.sh`, `normalise.sh` and `analyse.sh` one after the other, on the s
 ### 5.5 Six days without samples, Dec 20-25, 2026 (found Dec 28, 2026)
 
 - **What we saw:** there is no folder in `raw/` for Dec 20 to Dec 25. Samples exist up to Dec 19 and again from Dec 26.
-- **Diagnosis:** `collect.log` has no line at all for these days. `collect.sh` writes a line on every run, also when it fails, so it was not started. Collection came back on Dec 26 without any change on our side.
-- **Cause:** most likely the server or its cron was down during these days; we have no direct proof, because the log lines had no dates.
+- **Diagnosis:** `collect.log` has no line at all for these days. `collect.sh` writes a line on every run, also when it fails, so it was not started. Collection came back on Dec 26 without any change on our side. The server itself was up (`uptime -s`: since Jul 22, 2026) and so was its cron service (`systemctl status cron`: running since the same day).
+- **Cause:** not found. We ruled out the server being down, the cron service being stopped, and a failure inside `collect.sh`.
 - **Fix:** the days cannot be recovered (the portal offers only the current day) and we do not fill them in. Every log line now starts with the UTC time, so the next gap can be dated.
 - **Why this fix:** missing is missing, by our contract. We noticed only after a week because nobody ran `gaps.sh`; it should be run at least twice a week.
 
@@ -149,6 +149,21 @@ Runs `collect.sh`, `normalise.sh` and `analyse.sh` one after the other, on the s
 - **Cause:** we started with one branch to check that downloading works, and did not return to it. The gap was noticed on Dec 19 and postponed.
 - **Fix:** `bin/config.sh` now lists the branches and the basket, and `collect.sh` goes over all of them. Three branches in the north were added, and one of the Tel Aviv branches is of the Deal format, so that both regions have both store formats.
 - **Why this fix:** one list in one file means a branch can be added without touching the scripts. **Limitation:** the comparison between branches has data only from Dec 28, 2026.
+
+### 5.8 The price of our basket never moves (found Dec 28, 2026)
+
+- **What we saw:** the first run of `analyse.sh` on all the real data gave 0 increases and 0 decreases, over 21 daily samples of branch 001 from Nov 18 to Dec 26.
+- **Diagnosis:** the script is not the problem. We compared the full files of Nov 18 and Dec 26 for all the products that appear in both:
+
+  | | products | price went up | price went down |
+  |---|---|---|---|
+  | our basket | 24 | 0 | 0 |
+  | the whole branch | 6,154 | 75 | 202 |
+
+  So prices do move, only not in our 25 products. In the November files most of them have a `PriceUpdateTime` from 2024 or 2025.
+- **Cause:** we chose well-known national brands and assumed that their prices move, without checking it.
+- **Fix:** `collect.sh` now stores the complete file of every branch, compressed, about 2.3 MB a day for all of them. The next step is a larger basket, chosen by a rule that does not look at whether a price has already changed.
+- **Why this fix:** the days cannot be collected again, so we first stop losing data and then choose. `normalise.sh` builds the table from the complete files, so a new basket will also cover the days collected until then. Picking only products that already changed would be easier, but it would make prices look more active than they are.
 
 ## 6. What we would do differently
 

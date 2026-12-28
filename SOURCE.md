@@ -43,20 +43,23 @@ chain, and which branches lead price changes and which follow.
 |--------|----------|-------|
 | 18-21 Nov 2026 | 001 | manual, full `PriceFull` file, one per day |
 | 4-28 Dec 2026 | 001 | automatic, full `PriceFull` file, one per day (20-25 Dec are missing, see README 5.5) |
-| from 28 Dec 2026 | the seven branches in Appendix B | automatic, one file per collection with the basket products of all the branches |
+| from 28 Dec 2026 | the seven branches in Appendix B | automatic, one compressed file (`.xml.gz`) per collection with the complete files of all the branches |
 
 The contract allows one file per minute (`raw/YYYY-mm-dd/HHMM.ext`), so one
 collection of all the branches is one file:
 
 ```
 <Collection>
-  <Branch source_file="PriceFull7290027600007-001-007-20261228-030000" published_at_utc="2026-12-28T01:00:00Z">
+  <Branch source_file="PriceFull7290027600007-001-007-20261228-030000" published_at_utc="2026-12-28T01:00:00Z" content="full">
     <StoreID>007</StoreID>
-    <Item> ... </Item>      (the basket products, exactly as published)
+    <Root> ... </Root>      (the whole file, exactly as published)
   </Branch>
   ...
 </Collection>
 ```
+
+The first collection of 28 Dec (`1120.xml`) holds only the basket products; all
+the later ones are complete.
 
 The new files are named by the UTC time of the collection. The older ones are
 named by their publication time in Israel time; `raw/` is append-only, so they
@@ -139,29 +142,21 @@ collected_at_utc,chain,branch_id,barcode,product_name,unit,price,price_updated_a
 
 ## 6. Expected size after one semester
 
-Estimate made in November, for about 60 days with 6 branches × 3 files a day. In
-practice the portal publishes one file per branch per day, so the filtered data
-is smaller: 7 branches × about 17 KB = about 120 KB a day.
+The portal publishes one file per branch per day, so a day is one collection of
+seven files. Estimate for 60 days:
 
-**Measured:** the four manual samples take 22 MB together (`du -sh raw`), about
-**5.5 MB per full `PriceFull` file**, because each file lists every product in
-the branch (thousands), while we need 25.
-
-| | calculation | semester total |
+| | calculation | total |
 |---|---|---|
-| `raw/` — full files (not viable) | 5.5 MB × 18 × 60 | **≈ 6 GB** |
-| `raw/` — filtered to our 25 products | ≈ 17 KB × 18 × 60 | **≈ 18 MB** |
-| `dataset.csv` | 25 × 6 × 3 × 60 = 27,000 rows × ~100 bytes | **≈ 2.7 MB** |
+| `raw/` — complete files, not compressed | 5.5 MB × 7 × 60 | ≈ 2.3 GB (not possible) |
+| `raw/` — complete files, compressed (**what we do**) | ≈ 0.33 MB × 7 × 60 | **≈ 140 MB** |
+| `dataset.csv` with the 25-product basket | 25 × 7 × 60 = 10,500 rows × ~150 bytes | ≈ 1.6 MB |
 
-Storing full files would make the repository far too large for GitHub (which
-recommends staying under 1 GB) and break our own 500 MB budget. So the
-automated collector (`collect.sh`) will download each full file but keep **only
-our 25 basket products** in `raw/`. The four manual samples stay as full files,
-for reference.
+With the 127 MB that our home directory on the server held on 28 Dec 2026, this
+stays inside our 500 MB.
 
-Trade-off, stated deliberately: filtering at collection time means a product we
-did not collect cannot be recovered later. Since the basket is fixed for the
-semester, this is an acceptable choice.
+Until 28 Dec 2026 the plan was to store only the 25 basket products. We changed
+it because their prices did not move (README 5.8): with complete files the basket
+can be replaced without losing the days already collected.
 
 ---
 
@@ -174,6 +169,8 @@ dairy, dry goods, household, personal care). Three principles:
    this is what makes a cross-branch comparison valid.
 2. **Products whose price moves.** Price-controlled items (milk in cartons,
    white bread, eggs, salt) are excluded because their price is frozen by law.
+   *In practice this did not hold: none of the 25 prices changed between 18 Nov
+   and 26 Dec 2026, so the basket is going to be replaced (README 5.8).*
 3. **Diversity across categories**, so findings are not an artefact of one
    product family.
 
