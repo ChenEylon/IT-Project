@@ -19,15 +19,12 @@ BRANCHES="001|Tel Aviv|Sheli|Ben Yehuda, Tel Aviv
 097|North|Deal|Big, Kiryat Shmona
 339|North|Deal|HaAmakim, Tiberias"
 
-# The 25-product basket (SOURCE.md, Appendix A)
-BASKET="7290110115364 7290110115265 7290000066318 7290000066141 7290000178707
-7290100850923 7290000170053 7290112494221 7290000061764 7290116538686
-7290000060217 7290000072623 7290005287206 7290000052311 7290000041445
-7290005839313 7290000408316 7290000144474 7290000211985 7290008464024
-4810168069018 5413149655522 4084500853553 7290000187938 3574669907729"
+# The basket: one barcode per line in basket.txt, chosen by choose_basket.sh
+BASKET="$(cat bin/basket.txt)"
+BASKET_SIZE="$(wc -l < bin/basket.txt)"
 
-# Fewer basket products than this in a branch file = something is wrong with it
-MIN_PRODUCTS=13
+# Fewer basket products than half in a branch file = something is wrong with it
+MIN_PRODUCTS=$((BASKET_SIZE / 2))
 
 # First day on which all the branches above were collected automatically
 BRANCHES_START="2026-12-29"

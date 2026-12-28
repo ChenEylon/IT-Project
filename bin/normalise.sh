@@ -14,7 +14,7 @@
 #     publication time in Israel time
 #   - since then: one file per collection with all the branches; every <Branch>
 #     carries its own publication time in UTC
-# The basket products are picked here, so changing the basket in config.sh and
+# The basket products are picked here, so changing the basket in basket.txt and
 # running this script again rebuilds the whole table with the new basket.
 #
 # Output schema (SOURCE.md, section 3):
@@ -69,14 +69,15 @@ for f in raw/*/*.xml raw/*/*.xml.gz; do
       gsub(/&lt;/, "<", line); gsub(/&gt;/, ">", line); gsub(/&amp;/, "\\&", line)
       return line
     }
-    # a file without the basket products must not pass silently (README 5.6)
+    # a file without the basket products must not pass silently (README 5.6);
+    # partial = the first collection of 2026-12-28, stored with the old basket only
     function check() {
-      if (store != "" && found < min)
+      if (store != "" && !partial && found < min)
         print "normalise.sh: WARNING - " file " branch " store ": only " found + 0 " basket products" > "/dev/stderr"
       found = 0
     }
     { sub(/\r$/, "") }
-    /<Branch /           { check(); store = ""; collected = $0
+    /<Branch /           { check(); store = ""; partial = ($0 !~ /content="full"/); collected = $0
                            sub(/.*published_at_utc="/, "", collected); sub(/".*/, "", collected) }
     /<StoreID>/          { store = sprintf("%03d", val($0)) }
     /<Item>/             { code = nm = qty = uq = price = upd = "" }

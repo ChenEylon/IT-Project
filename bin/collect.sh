@@ -84,9 +84,9 @@ function collect_branch {
   # 4. a valid file can still be useless: are our products in it?
   total="$(grep -c '<Item>' "$tmp/sample.xml")" || true
   found="$(grep -oE '<ItemCode>[0-9]+' "$tmp/sample.xml" | cut -d'>' -f2 \
-    | grep -cxFf "$tmp/basket.txt")" || true
+    | grep -cxFf bin/basket.txt)" || true
   if [ "$found" -lt "$MIN_PRODUCTS" ]; then
-    log "WARNING - branch $branch: only $found of 25 basket products ($total products in the whole file)"
+    log "WARNING - branch $branch: only $found of $BASKET_SIZE basket products ($total products in the whole file)"
   fi
 
   # 5. publication time from the file name, Israel time -> UTC
@@ -101,9 +101,6 @@ function collect_branch {
   } >> "$tmp/branches.xml"
   return 0
 }
-
-# one barcode per line, for grep
-tr -s ' ' '\n' <<< "$BASKET" > "$tmp/basket.txt"
 
 # names of the complete source files we already have from today and yesterday
 # (the portal offers only the latest file, so older days cannot come back)
