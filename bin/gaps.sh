@@ -14,8 +14,11 @@
 #     (the 2nd and 3rd runs find it already there and skip it).
 # So: every day from the start date until today must have a raw/<day>/ folder
 # with at least one sample in it. A day without one is a gap.
+# From BRANCHES_START (config.sh) we follow several branches, and a day must
+# have every one of them; a branch that is missing on a day is a gap too.
 
 set -euo pipefail
+source bin/config.sh
 
 START="2026-12-04"                 # first day of automated collection
 RUN_HOURS="06:00, 12:00, 18:00"    # cron runs, in UTC
@@ -31,6 +34,7 @@ else
 fi
 
 missing=0
+missing_branches=0
 day="$START"
 while [[ "$day" < "$end" || "$day" == "$end" ]]; do
   # is there at least one sample (plain or gzipped) for this day?
@@ -41,12 +45,19 @@ while [[ "$day" < "$end" || "$day" == "$end" ]]; do
   if [ "$found" = "no" ]; then
     echo "missing: raw/$day/ — no file from the cron runs at $RUN_HOURS UTC"
     missing=$((missing + 1))
+  elif [[ "$day" > "$BRANCHES_START" || "$day" == "$BRANCHES_START" ]]; then
+    while IFS='|' read -r branch _; do
+      if ! grep -rqE "<StoreID>$branch</StoreID>" "raw/$day/"; then
+        echo "missing: branch $branch on $day"
+        missing_branches=$((missing_branches + 1))
+      fi
+    done <<< "$BRANCHES"
   fi
   day="$(date -d "$day + 1 day" +%Y-%m-%d)"
 done
 
-if [ "$missing" -eq 0 ]; then
+if [ "$missing" -eq 0 ] && [ "$missing_branches" -eq 0 ]; then
   echo "gaps.sh: no gaps from $START to $end"
 else
-  echo "gaps.sh: $missing missing day(s) between $START and $end"
+  echo "gaps.sh: $missing missing day(s) and $missing_branches missing branch file(s) between $START and $end"
 fi

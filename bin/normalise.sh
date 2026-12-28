@@ -9,6 +9,12 @@
 #   - never touches raw/ (read only)
 #   - handles compressed samples (.xml.gz) as well as plain .xml
 #
+# raw/ holds two kinds of files:
+#   - until 2026-12-28: one full PriceFull file of branch 001, named by its
+#     publication time in Israel time
+#   - since then: one file per collection with the basket products of all the
+#     branches; every <Branch> carries its own publication time in UTC
+#
 # Output schema (SOURCE.md, section 3):
 #   collected_at_utc,chain,branch_id,barcode,product_name,unit,price,price_updated_at_utc
 #
@@ -20,12 +26,8 @@ set -euo pipefail
 OUT="data/dataset.csv"
 HEADER="collected_at_utc,chain,branch_id,barcode,product_name,unit,price,price_updated_at_utc"
 
-# the 25-product basket (SOURCE.md, Appendix A)
-BASKET="7290110115364 7290110115265 7290000066318 7290000066141 7290000178707
-7290100850923 7290000170053 7290112494221 7290000061764 7290116538686
-7290000060217 7290000072623 7290005287206 7290000052311 7290000041445
-7290005839313 7290000408316 7290000144474 7290000211985 7290008464024
-4810168069018 5413149655522 4084500853553 7290000187938 3574669907729"
+# the basket and the branches
+source bin/config.sh
 
 # (a) start clean: remove the old dataset if it exists
 rm -f "$OUT"
@@ -43,7 +45,8 @@ for f in raw/*/*.xml raw/*/*.xml.gz; do
   name="$(basename "$f")"                       # 0300.xml
   hhmm="${name%%.*}"                            # 0300
 
-  # collection time: folder date + file time, Israel time -> UTC
+  # publication time of the old one-branch files: folder date + file time,
+  # Israel time -> UTC (in the new files awk replaces it, see <Branch below)
   collected="$(date -u -d "TZ=\"Asia/Jerusalem\" $day ${hhmm:0:2}:${hhmm:2:2}" +%Y-%m-%dT%H:%M:%SZ)"
 
   # read the file (unzip on the fly if needed)
@@ -51,7 +54,8 @@ for f in raw/*/*.xml raw/*/*.xml.gz; do
 
   # one TSV line per basket product:
   # collected, chain, branch, barcode, name, unit, price, price_update_time (Israel)
-  $reader "$f" | awk -v collected="$collected" -v basket="$BASKET" '
+  $reader "$f" | awk -v collected="$collected" -v basket="$BASKET" \
+      -v min="$MIN_PRODUCTS" -v file="$f" '
     BEGIN {
       FS = "\t"; OFS = "\t"
       n = split(basket, b, /[ \n]+/)
@@ -63,7 +67,15 @@ for f in raw/*/*.xml raw/*/*.xml.gz; do
       gsub(/&lt;/, "<", line); gsub(/&gt;/, ">", line); gsub(/&amp;/, "\\&", line)
       return line
     }
+    # a file without the basket products must not pass silently (README 5.6)
+    function check() {
+      if (store != "" && found < min)
+        print "normalise.sh: WARNING - " file " branch " store ": only " found + 0 " basket products" > "/dev/stderr"
+      found = 0
+    }
     { sub(/\r$/, "") }
+    /<Branch /           { check(); store = ""; collected = $0
+                           sub(/.*published_at_utc="/, "", collected); sub(/".*/, "", collected) }
     /<StoreID>/          { store = val($0) }
     /<Item>/             { code = nm = qty = uq = price = upd = "" }
     /<ItemCode>/         { code  = val($0) }
@@ -76,8 +88,10 @@ for f in raw/*/*.xml raw/*/*.xml.gz; do
       if (code in want) {
         q = qty; sub(/\.0+$/, "", q)              # 439.00 -> 439
         print collected, "shufersal", store, code, nm, q " " uq, price, upd
+        found++
       }
-    }' >> "$tmp/rows.tsv"
+    }
+    END { check() }' >> "$tmp/rows.tsv"
 done
 
 # price_updated_at_utc: convert every Israel-time timestamp to UTC in one go
@@ -87,10 +101,11 @@ cut -f8 "$tmp/rows.tsv" \
 cut -f1-7 "$tmp/rows.tsv" | paste - "$tmp/upd_utc.txt" > "$tmp/rows_utc.tsv"
 
 # (b) merge everything into one table: jq writes each line as proper CSV,
-#     sort puts the rows in a fixed order (time, branch, barcode)
+#     sort puts the rows in a fixed order (time, branch, barcode) and -u drops
+#     a row that was stored twice
 {
   echo "$HEADER"
-  jq -R -r 'split("\t") | @csv' "$tmp/rows_utc.tsv" | sort
+  jq -R -r 'split("\t") | @csv' "$tmp/rows_utc.tsv" | sort -u
 } > "$OUT"
 
 echo "normalise.sh: wrote $OUT ($(($(wc -l < "$OUT") - 1)) rows)"

@@ -20,15 +20,23 @@
 # Structure of findings.json (each part is a table or a chart on the future site):
 #   dataset     what the findings are based on (dates, samples, branches, products)
 #   summary     increases vs decreases, all branches together
+#   by_region   the same numbers for Tel Aviv and for the north
 #   by_branch   the same numbers for each branch
 #   lead_follow which branch changed a price first (needs at least 2 branches)
 #   by_product  first / last / lowest / highest price of each product
 #   changes     every single price change
 #   basket      cost of the basket in every sample (line chart)
 #
+# Lead / follow: the same product moving in the same direction in two or more
+# branches within 14 days counts as one shared change. The branch with the
+# earliest price_updated_at_utc is first, the others follow it. We do not ask
+# for the same price, because different store formats may have different prices.
+# Changes made at the same minute are a tie and nobody gets a point.
+#
 # Tool: jq (reads the CSV lines, computes, writes JSON).
 
 set -euo pipefail
+source bin/config.sh
 
 IN="data/dataset.csv"
 OUT="data/findings.json"
@@ -42,7 +50,7 @@ fi
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 
-tail -n +2 "$IN" | jq -R -n '
+tail -n +2 "$IN" | jq -R -n --arg config "$BRANCHES" --argjson window 14 '
   # ---------- helpers ----------
   def round2: . * 100 | round / 100;
   def average: if length == 0 then null else add / length | round2 end;
@@ -69,8 +77,12 @@ tail -n +2 "$IN" | jq -R -n '
                elif .increases.count < .decreases.count then "decreases"
                else "equal" end) };
 
+  # ---------- region, format and place of each branch (config.sh) ----------
+  ($config | split("\n") | map(split("|") | { key: .[0], value: { region: .[1], format: .[2], place: .[3] } })
+    | from_entries) as $info
+
   # ---------- read the table ----------
-  [ inputs | fields
+  | [ inputs | fields
     | if length != 8 then error("a line in dataset.csv does not have 8 columns") else . end
     | { time: .[0], branch: .[2], barcode: .[3], name: .[4], price: (.[6] | tonumber), updated: .[7] }
   ] as $rows
@@ -101,16 +113,22 @@ tail -n +2 "$IN" | jq -R -n '
 
   | ($rows | map(.branch) | unique) as $branches
 
-  # ---------- the same change (product, old price, new price) in 2+ branches ----------
-  | [ $changes | group_by([.barcode, .old_price, .new_price])[]
+  # ---------- the same product, same direction, 2+ branches, within 14 days ----------
+  | [ $changes | group_by([.barcode, .direction])[] | sort_by([.price_updated_at_utc, .branch_id])
+      # cut the list into groups: a new group starts 14 days after the first change
+      | reduce .[] as $c ([];
+          if length > 0 and days(.[-1][0].price_updated_at_utc; $c.price_updated_at_utc) <= $window
+          then .[-1] += [$c] else . + [[$c]] end)
+      | .[]
+      # each branch once, with its first change in the group
       | group_by(.branch_id) | map(min_by(.price_updated_at_utc))
-      | select(length > 1) | sort_by(.price_updated_at_utc)
-      | . as $c
-      | { barcode: $c[0].barcode, product_name: $c[0].product_name,
-          old_price: $c[0].old_price, new_price: $c[0].new_price,
-          tie: ($c[0].price_updated_at_utc == $c[1].price_updated_at_utc),
-          order: ($c | map({ branch_id, price_updated_at_utc,
-            days_after_first: (days($c[0].price_updated_at_utc; .price_updated_at_utc) | round2) })) }
+      | select(length > 1) | sort_by([.price_updated_at_utc, .branch_id])
+      | . as $g
+      | ($g | map(select(.price_updated_at_utc == $g[0].price_updated_at_utc)) | length) as $first
+      | { barcode: $g[0].barcode, product_name: $g[0].product_name, direction: $g[0].direction,
+          first_branch: (if $first == 1 then $g[0].branch_id else null end),
+          order: ($g | map({ branch_id, old_price, new_price, price_updated_at_utc,
+            days_after_first: (days($g[0].price_updated_at_utc; .price_updated_at_utc) | round2) })) }
     ] as $shared
 
   # ---------- write the findings ----------
@@ -127,8 +145,14 @@ tail -n +2 "$IN" | jq -R -n '
         products_that_never_changed:
           (($rows | map(.barcode) | unique) - ($changes | map(.barcode) | unique) | length) }),
 
+      by_region: [ ($branches | map($info[.].region) | unique)[] as $r
+        | ($branches | map(select($info[.].region == $r))) as $in
+        | { region: $r, branches: $in }
+          + ($changes | map(select(.branch_id as $x | $in | index($x)))
+             | compare($followed | map(select(.branch as $x | $in | index($x)).days) | add)) ],
+
       by_branch: [ $branches[] as $b
-        | { branch_id: $b }
+        | { branch_id: $b } + ($info[$b] // {})
           + ($changes | map(select(.branch_id == $b))
              | compare($followed | map(select(.branch == $b).days) | add)) ],
 
@@ -138,9 +162,15 @@ tail -n +2 "$IN" | jq -R -n '
             reason: "the dataset has only one branch; at least two are needed to see who changes a price first" }
         else
           { status: "available",
-            branches: [ $branches[] as $b | { branch_id: $b,
-              times_first: ($shared | map(select((.tie | not) and .order[0].branch_id == $b)) | length),
-              times_later: ($shared | map(select((.tie | not) and any(.order[1:][]; .branch_id == $b))) | length) } ],
+            shared_changes_count: ($shared | length),
+            ties: ($shared | map(select(.first_branch == null)) | length),
+            branches: [ $branches[] as $b
+              | ($shared | map(select(.first_branch != null and any(.order[]; .branch_id == $b)))) as $mine
+              | { branch_id: $b,
+                  times_first: ($mine | map(select(.first_branch == $b)) | length),
+                  times_later: ($mine | map(select(.first_branch != $b)) | length),
+                  average_days_later: ($mine | map(select(.first_branch != $b)
+                    | .order[] | select(.branch_id == $b).days_after_first) | average) } ],
             shared_changes: $shared }
         end),
 
