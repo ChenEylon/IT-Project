@@ -7,7 +7,7 @@ https://github.com/ChenEylon/IT-Project
 
 ## 1. What we collect and why
 
-Shufersal's full price files (`PriceFull`) from its public price-transparency portal. We track a fixed basket of 25 national-brand products across six Shufersal branches, to compare how fast prices go up versus down between branches of the same chain, and which branches lead price changes and which follow. Full details: [SOURCE.md](SOURCE.md).
+Shufersal's full price files (`PriceFull`) from its public price-transparency portal. We track a fixed basket of 25 national-brand products across seven Shufersal branches (four in Tel Aviv, three in the north), to compare how fast prices go up versus down between branches of the same chain, and which branches lead price changes and which follow. Full details: [SOURCE.md](SOURCE.md).
 
 ## 2. Schema
 
@@ -49,7 +49,11 @@ $ cat ~/collect.log
 collect.sh: raw/2026-12-04/0331.xml already exists - nothing to do.
 ```
 
-The portal publishes one price file per day (around 03:30), so later runs on the same day correctly skip it instead of saving a duplicate.
+The portal publishes one price file per branch per day (around 03:00-04:30). A branch file that is already in `raw/` is skipped, so the later runs of the day only fill in branches that the earlier ones could not get.
+
+**Since Dec 28, 2026** `collect.sh` collects all the branches listed in `bin/config.sh` (see 5.7). Each run writes one file, `raw/YYYY-mm-dd/HHMM.xml`, named by the UTC time of the collection, with the 25 basket products of every branch. Every line in `collect.log` now starts with the UTC time.
+
+**Updating the server** after a change in `bin/`: `cd ~/IT-Project && git pull`.
 
 ### Building the dataset
 
@@ -67,9 +71,26 @@ Deletes `data/dataset.csv` and rebuilds it from every sample in `raw/` (plain `.
 
 Compares the days that should have a sample (one per day since automated collection started on Dec 4, 2026; cron runs at 06:00, 12:00 and 18:00 UTC) with the folders that exist in `raw/`, and prints every day that has none. On Dec 19, 2026 it reported: `no gaps from 2026-12-04 to 2026-12-19`.
 
+### Analysing the data
+
+```
+./bin/analyse.sh
+```
+
+Reads `data/dataset.csv` and writes `data/findings.json`: every price change, the pace and size of increases vs decreases (overall, by region and by branch), which branch changed a price first, a table of products and the cost of the basket over time. How each number is defined is explained at the top of the script.
+
+### Running everything in Docker
+
+```
+docker build -t it-project .
+docker run --rm it-project
+```
+
+Runs `collect.sh`, `normalise.sh` and `analyse.sh` one after the other, on the samples that are in `raw/` when the image is built plus the one collected now.
+
 ## 4. Findings
 
-Not yet. `dataset.csv` is now built from the collected files (Dec 19, 2026); analysis starts with `analyse.sh`.
+`analyse.sh` computes them into `data/findings.json`. Until Dec 28, 2026 we have one branch (001) only, so for that period we can compare increases with decreases but not branches with each other. The comparison between branches, and who leads and who follows, starts from Dec 28, 2026. We will write the conclusions here once enough days have been collected.
 
 ## 5. What broke and how we dealt with it
 
@@ -105,6 +126,29 @@ Not yet. `dataset.csv` is now built from the collected files (Dec 19, 2026); ana
 - **Cause:** most likely the branch stopped selling this item; we found no sign that it was only given a new barcode.
 - **Fix:** none in the data. Following SOURCE.md, a missing product is missing and we do not fill it in. The basket keeps 25 barcodes, so the product will reappear automatically if the branch sells it again.
 - **Why this fix:** filling the gap by hand or by estimate would break the rule that every value comes from a real sample; replacing the product mid-semester would break the comparison over time.
+
+### 5.5 Six days without samples, Dec 20-25, 2026 (found Dec 28, 2026)
+
+- **What we saw:** there is no folder in `raw/` for Dec 20 to Dec 25. Samples exist up to Dec 19 and again from Dec 26.
+- **Diagnosis:** `collect.log` has no line at all for these days. `collect.sh` writes a line on every run, also when it fails, so it was not started. Collection came back on Dec 26 without any change on our side.
+- **Cause:** most likely the server or its cron was down during these days; we have no direct proof, because the log lines had no dates.
+- **Fix:** the days cannot be recovered (the portal offers only the current day) and we do not fill them in. Every log line now starts with the UTC time, so the next gap can be dated.
+- **Why this fix:** missing is missing, by our contract. We noticed only after a week because nobody ran `gaps.sh`; it should be run at least twice a week.
+
+### 5.6 Branch 001 files without our products, since Dec 27, 2026 (found Dec 28, 2026)
+
+- **What we saw:** the files of Dec 27 and 28 were saved normally, but `normalise.sh` produced no rows from them and said nothing.
+- **Diagnosis:** the files hold 914 products instead of about 6,460 and none of the 25 basket products (Dec 26: 6,458 products, 24 of the basket). The portal itself shows a 46 KB file for branch 001 on Dec 28, while our other branches have 250-414 KB, so our download was complete.
+- **Cause:** Shufersal publishes an almost empty file for this branch. We do not know why (a closing or renovated store, or a fault on their side).
+- **Fix:** `collect.sh` and `normalise.sh` now print a WARNING when a branch file has fewer than 13 of the 25 basket products, and we collect other branches too (5.7). We keep asking for branch 001 in case it returns.
+- **Why this fix:** a file can be valid and still useless to us. Checking for our own products catches that; checking only that the file is not empty did not.
+
+### 5.7 We collected one branch instead of several (fixed Dec 28, 2026)
+
+- **What we saw:** our research question compares branches, and SOURCE.md planned six, but `collect.sh` was written for branch 001 only and was never extended. `findings.json` therefore had no answer to who leads and who follows.
+- **Cause:** we started with one branch to check that downloading works, and did not return to it. The gap was noticed on Dec 19 and postponed.
+- **Fix:** `bin/config.sh` now lists the branches and the basket, and `collect.sh` goes over all of them. Three branches in the north were added, and one of the Tel Aviv branches is of the Deal format, so that both regions have both store formats.
+- **Why this fix:** one list in one file means a branch can be added without touching the scripts. **Limitation:** the comparison between branches has data only from Dec 28, 2026.
 
 ## 6. What we would do differently
 

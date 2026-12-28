@@ -19,7 +19,7 @@ is the point of the project. A second, enriching source will be added in week 7
 | **Data format** | XML, one file per branch, published gzipped (`.gz`); we store the extracted `.xml` |
 | **Key / username required** | No — public, no login |
 | **License** | Published under the Promotion of Competition in the Food Industry Law (2014), which requires chains to make prices public. The portal states no explicit open-data license; we use the data for non-commercial academic research only. |
-| **Sampling frequency** | Manual phase (now): one sample per day. Automated phase: three times a day per branch (morning, midday, evening). |
+| **Sampling frequency** | The portal publishes one `PriceFull` file per branch per day. We ask three times a day (06:00, 12:00, 18:00 UTC); the later runs fill in branches that an earlier one could not get. |
 
 ---
 
@@ -31,27 +31,36 @@ publishes a full price file (`PriceFull`) per branch, with every product the
 branch sells.
 
 From these files we track a **fixed basket of 25 national-brand products** in
-**six Shufersal branches** (three in Tel Aviv, three in northern peripheral
-cities) and record, per product and branch, its price and when Shufersal last
+**seven Shufersal branches** (four in Tel Aviv, three in northern peripheral
+cities, see Appendix B) and record, per product and branch, its price and when Shufersal last
 updated that price. This lets us answer our research question: how the pace of
 price increases differs from the pace of decreases between branches of the same
 chain, and which branches lead price changes and which follow.
 
-**Current state (Exercise 3):** four manual samples of branch 001 (Shufersal
-Sheli Tel Aviv – Ben Yehuda), one per day, 18–21 Nov 2026, stored as full
-`PriceFull` files:
+**What `raw/` holds:**
+
+| period | branches | files |
+|--------|----------|-------|
+| 18-21 Nov 2026 | 001 | manual, full `PriceFull` file, one per day |
+| 4-28 Dec 2026 | 001 | automatic, full `PriceFull` file, one per day (20-25 Dec are missing, see README 5.5) |
+| from 28 Dec 2026 | the seven branches in Appendix B | automatic, one file per collection with the basket products of all the branches |
+
+The contract allows one file per minute (`raw/YYYY-mm-dd/HHMM.ext`), so one
+collection of all the branches is one file:
 
 ```
-raw/2026-11-18/0300.xml
-raw/2026-11-19/0300.xml
-raw/2026-11-20/0431.xml
-raw/2026-11-21/0300.xml
+<Collection>
+  <Branch source_file="PriceFull7290027600007-001-007-20261228-030000" published_at_utc="2026-12-28T01:00:00Z">
+    <StoreID>007</StoreID>
+    <Item> ... </Item>      (the basket products, exactly as published)
+  </Branch>
+  ...
+</Collection>
 ```
 
-We started with one branch to confirm that downloading and storing works end to
-end. Before the automated phase we will confirm with the course staff how to
-name six branch files collected at the same minute, since the contract's
-`raw/YYYY-mm-dd/HHMM.ext` rule allows one file per minute.
+The new files are named by the UTC time of the collection. The older ones are
+named by their publication time in Israel time; `raw/` is append-only, so they
+keep their names and `normalise.sh` converts them.
 
 ---
 
@@ -61,7 +70,7 @@ One row per product, per branch, per collection.
 
 | column | content | unit / format |
 |--------|---------|---------------|
-| `collected_at_utc` | when the sample was taken | ISO 8601, UTC (e.g. `2026-11-18T01:00:00Z`) |
+| `collected_at_utc` | the time of the sample: when Shufersal published the price file we collected | ISO 8601, UTC (e.g. `2026-11-18T01:00:00Z`) |
 | `chain` | chain identifier | text, constant `shufersal` |
 | `branch_id` | Shufersal branch number | 3-digit text (e.g. `001`), kept as text to preserve leading zeros |
 | `barcode` | product barcode — the key that matches a product across branches | text (digits) |
@@ -117,9 +126,9 @@ collected_at_utc,chain,branch_id,barcode,product_name,unit,price,price_updated_a
 
 | source (XML) | level in file | schema column | transformation |
 |--------------|---------------|---------------|----------------|
-| *(path `raw/YYYY-mm-dd/HHMM.xml`)* | — | `collected_at_utc` | date from folder + time from file name, Israel time → UTC |
+| `published_at_utc` of `<Branch>` (we write it from the time in the source file name) | branch | `collected_at_utc` | Israel time → UTC. Files until 28 Dec 2026: date from folder + time from file name, Israel time → UTC |
 | `ChainID` (`7290027600007`) | file | `chain` | mapped to the constant `shufersal` |
-| `StoreID` | file | `branch_id` | as is (3-digit text) |
+| `StoreID` | file / branch | `branch_id` | 3-digit text |
 | `ItemCode` | item | `barcode` | as is |
 | `ItemName` | item | `product_name` | as is |
 | `Quantity` + `UnitQty` | item | `unit` | joined: `439.00` + `גרם` → `439 גרם` |
@@ -130,8 +139,9 @@ collected_at_utc,chain,branch_id,barcode,product_name,unit,price,price_updated_a
 
 ## 6. Expected size after one semester
 
-Assumptions: about 60 days of collection remain this semester; 6 branches ×
-3 collections a day = 18 files a day.
+Estimate made in November, for about 60 days with 6 branches × 3 files a day. In
+practice the portal publishes one file per branch per day, so the filtered data
+is smaller: 7 branches × about 17 KB = about 120 KB a day.
 
 **Measured:** the four manual samples take 22 MB together (`du -sh raw`), about
 **5.5 MB per full `PriceFull` file**, because each file lists every product in
@@ -201,23 +211,38 @@ appears in every chosen branch.
 
 ## Appendix B — Branches
 
-Six branches — **three in Tel Aviv and three in northern peripheral cities**
-(e.g. Afula, Tzfat) — so the comparison is group-vs-group, not
-branch-vs-branch:
+The list the scripts use is in `bin/config.sh`. All were checked on the portal on
+2026-12-28.
 
-- **Tel Aviv** — 001 (Sheli, Ben Yehuda), 007, 011.
-- **Periphery** — three branches in northern cities, ids confirmed against the
-  portal's branch list.
+| branch | region | store format | place |
+|--------|--------|--------------|-------|
+| 001 | Tel Aviv | Sheli | Ben Yehuda, Tel Aviv |
+| 007 | Tel Aviv | Sheli | Arlozorov, Tel Aviv |
+| 011 | Tel Aviv | Sheli | Nordau, Tel Aviv |
+| 229 | Tel Aviv | Deal | Yigal Alon, Tel Aviv |
+| 232 | North | Sheli | Ramat Razim, Tzfat |
+| 097 | North | Deal | Big, Kiryat Shmona |
+| 339 | North | Deal | HaAmakim, Tiberias |
 
-With one branch per side, any difference could be a single branch's quirk. With
-three, we can separate within-group variation from a real between-group
-difference.
+**Why three or more in each region:** with one branch per side, any difference
+could be a single branch's quirk. With several, we can separate variation inside
+a group from a real difference between the groups.
+
+**Why these formats:** Shufersal runs several store formats, and they may be
+priced differently. If Tel Aviv had only Sheli stores and the north only Deal
+stores, we could not tell a difference between places from a difference between
+formats. So both regions have both formats, although not in equal numbers.
+
+**Branch 001** was our only branch until 28 Dec 2026. Since 27 Dec its published
+file is almost empty (README 5.6). We keep asking for it in case it returns.
 
 ## Appendix C — Limitations
 
 - A product missing from a file may be out of stock or not carried by that
   branch. We do not fill gaps.
-- Publication time varies: three of our samples were published at 03:00, one at
+- The seven branches were collected together only from 28 Dec 2026; before that
+  there is branch 001 alone.
+- Publication time varies: three of our manual samples were published at 03:00, one at
   04:31. The file name records the publication time, which may differ from the
   moment we download it.
 - Times in the source carry no timezone; we treat them as Israel time and
