@@ -12,8 +12,10 @@
 # raw/ holds two kinds of files:
 #   - until 2026-12-28: one full PriceFull file of branch 001, named by its
 #     publication time in Israel time
-#   - since then: one file per collection with the basket products of all the
-#     branches; every <Branch> carries its own publication time in UTC
+#   - since then: one file per collection with all the branches; every <Branch>
+#     carries its own publication time in UTC
+# The basket products are picked here, so changing the basket in config.sh and
+# running this script again rebuilds the whole table with the new basket.
 #
 # Output schema (SOURCE.md, section 3):
 #   collected_at_utc,chain,branch_id,barcode,product_name,unit,price,price_updated_at_utc
@@ -76,7 +78,7 @@ for f in raw/*/*.xml raw/*/*.xml.gz; do
     { sub(/\r$/, "") }
     /<Branch /           { check(); store = ""; collected = $0
                            sub(/.*published_at_utc="/, "", collected); sub(/".*/, "", collected) }
-    /<StoreID>/          { store = val($0) }
+    /<StoreID>/          { store = sprintf("%03d", val($0)) }
     /<Item>/             { code = nm = qty = uq = price = upd = "" }
     /<ItemCode>/         { code  = val($0) }
     /<ItemName>/         { nm    = val($0) }

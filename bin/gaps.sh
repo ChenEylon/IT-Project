@@ -46,8 +46,10 @@ while [[ "$day" < "$end" || "$day" == "$end" ]]; do
     echo "missing: raw/$day/ — no file from the cron runs at $RUN_HOURS UTC"
     missing=$((missing + 1))
   elif [[ "$day" > "$BRANCHES_START" || "$day" == "$BRANCHES_START" ]]; then
+    # the branches that are in this day's files (zcat -f also reads plain files)
+    present="$(zcat -f "raw/$day/"* | grep -oE '<StoreID>[0-9]+' | sort -u)" || true
     while IFS='|' read -r branch _; do
-      if ! grep -rqE "<StoreID>$branch</StoreID>" "raw/$day/"; then
+      if ! grep -qxF "<StoreID>$branch" <<< "$present"; then
         echo "missing: branch $branch on $day"
         missing_branches=$((missing_branches + 1))
       fi
